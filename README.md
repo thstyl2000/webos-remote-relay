@@ -1,11 +1,13 @@
 # webos-remote-relay
 
-Two small apps that send the Magic Remote of an LG TV to another device in your network, for example to a media box on one of the TV's HDMI inputs. They run on webOS TVs in LG's developer mode; the TV is not rooted.
+Two small apps that send the Magic Remote of an LG TV to another device in your network, for example to a media box on one of the TV's HDMI inputs. They run on webOS TVs in LG's developer mode; the TV is not rooted. LG provides developer mode for testing apps, not for running them permanently.
 
 - `layer` lies invisibly over the picture. While it is switched on, it takes every key, the wheel and the pointer and sends them on. This is quicker than infrared and HDMI-CEC, which also know nothing of the pointer. It needs webOS 5 or later.
 - `redkey` has no window and reports only the red key, whatever the TV shows. The app in front gets the key as well.
 
 Both need a receiver in the network, which starts them and gets what they send. This repository does not contain one; the next section says what it has to do.
+
+This project is not affiliated with or endorsed by LG Electronics.
 
 ## The receiver
 
