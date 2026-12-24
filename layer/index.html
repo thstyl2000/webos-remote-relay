@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Remote relay</title>
+<style>
+html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+</style>
+</head>
+<body>
+<script>
+// Lies invisibly over the picture and passes the remote's keys, wheel and pointer to a receiver in the network, which
+// starts this app and keeps telling it "on" or "off" (see README.md). While it is off, the remote belongs to whatever
+// lies below; it stays open, because the TV gives a newly started app no keys for 8 seconds. While it is on, nothing
+// else on the TV gets the remote, so it closes when it hears nothing from the receiver.
+var SILENCE = 6000;
+var receiver = null;
+var timer = null;
+var state = null;
+var path = null;
+
+function leave() {
+  window.close();
+}
+
+function send(event) {
+  if (event && receiver && receiver.readyState === WebSocket.OPEN) receiver.send(JSON.stringify(event));
+}
+
+function take(on) {
+  webOSSystem.window.setInputRegion([{x: 0, y: 0, width: on ? innerWidth : 1, height: on ? innerHeight : 1}]);
+  webOSSystem.window.setFocus(on);
+}
+
+function hear(message) {
+  clearTimeout(timer);
+  timer = setTimeout(leave, SILENCE);
+  if (message.data !== state) take(message.data === "on");
+  state = message.data;
+  send({});
+}
+
+function start(launch) {
+  var place = launch.detail;
+  if (!place || !place.path) return leave();  // started by hand
+  if (place.path === path) return;  // the same start again
+  path = place.path;
+  if (receiver) {
+    receiver.onclose = null;
+    receiver.close();
+    take(false);  // until the new receiver says "on"
+  }
+  state = null;
+  clearTimeout(timer);
+  timer = setTimeout(leave, SILENCE);
+  receiver = new WebSocket("ws://" + place.address + ":" + place.port + place.path);
+  receiver.onopen = function () { send({cursor: webOSSystem.cursor.visibility === true}); };
+  receiver.onmessage = hear;
+  receiver.onclose = leave;
+}
+document.addEventListener("webOSLaunch", start, true);
+document.addEventListener("webOSRelaunch", start, true);
+
+function pass(name, describe) {
+  document.addEventListener(name, function (event) {
+    event.preventDefault();
+    if (state === "on") send(describe(event));
+  }, {passive: false});
+}
+// The receiver repeats a held key by itself.
+pass("keydown", function (event) { return event.repeat ? null : {key: event.keyCode, down: true}; });
+pass("keyup", function (event) { return {key: event.keyCode, down: false}; });
+pass("wheel", function (event) { return {wheel: event.deltaY < 0 ? 1 : -1}; });
+pass("mousemove", function (event) { return {x: event.clientX, y: event.clientY}; });
+pass("mousedown", function (event) { return {x: event.clientX, y: event.clientY, button: event.button, down: true}; });
+pass("mouseup", function (event) { return {x: event.clientX, y: event.clientY, button: event.button, down: false}; });
+// Every app hears of the pointer; passed on while off too, so that the receiver knows its state when it switches on.
+document.addEventListener("cursorStateChange", function (event) { send({cursor: event.detail.visibility === true}); });
+</script>
+</body>
+</html>

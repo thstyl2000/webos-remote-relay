@@ -1,0 +1,33 @@
+#!/usr/bin/node
+// Tells a receiver in the network when the remote's red key is pressed, whatever the TV shows. The TV gives its keys
+// only to the window in front, but a native app may read the remote's input device beside it. This one has no window;
+// the receiver starts it, and again when it has ended (see README.md).
+var fs = require("fs");
+var net = require("net");
+
+var EV_KEY = 1;
+var KEY_RED = 398;
+var EVENT = 16;  // bytes: time (8), type (2), code (2), value (4)
+
+var place = JSON.parse(process.argv[2]);
+var receiver = net.connect(place.port, place.address);
+receiver.on("close", function () {
+  process.kill(process.pid, "SIGKILL");  // process.exit() would wait for the reads below, which wait for a key
+});
+receiver.on("error", function () {});  // "close" follows
+receiver.write("GET " + place.path + "\r\n\r\n");
+setInterval(function () { receiver.write("alive\n"); }, 3000);
+
+function follow(device) {
+  fs.createReadStream(device, {highWaterMark: 64 * EVENT}).on("data", function (events) {
+    for (var at = 0; at < events.length; at += EVENT) {
+      if (events.readUInt16LE(at + 8) === EV_KEY && events.readUInt16LE(at + 10) === KEY_RED &&
+          events.readInt32LE(at + 12) === 1) receiver.write("red\n");
+    }
+  });
+}
+var remote;
+var remotes = /Name="LGE M-RCU[^]*?Handlers=.*?(event\d+)/g;
+var devices = fs.readFileSync("/proc/bus/input/devices", "utf8");
+if (devices.search(remotes) < 0) receiver.destroySoon();  // no remote yet; the receiver starts the app again
+while ((remote = remotes.exec(devices))) follow("/dev/input/" + remote[1]);

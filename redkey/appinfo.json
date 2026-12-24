@@ -1,0 +1,14 @@
+{
+  "id": "spiti.app.redkey",
+  "title": "Red key",
+  "version": "1.0.0",
+  "vendor": "spiti",
+  "type": "native",
+  "main": "redkey",
+  "icon": "icon.png",
+  "noWindow": true,
+  "noSplashOnLaunch": true,
+  "spinnerOnLaunch": false,
+  "visible": false,
+  "requiredACG": []
+}
