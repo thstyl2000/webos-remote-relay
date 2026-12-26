@@ -5,19 +5,38 @@
 <title>Remote relay</title>
 <style>
 html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+#text { position: absolute; top: 0; left: 0; opacity: 0; }
+#volume { position: absolute; top: 40px; left: 680px; width: 560px; height: 80px; border-radius: 40px;
+  background: rgba(24, 25, 31, .98); opacity: 0; transition: opacity .2s; }
+#volume svg { position: absolute; top: 18px; left: 26px; width: 44px; height: 44px; fill: none; stroke: #fff;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#scale { position: absolute; top: 36px; left: 94px; width: 424px; height: 8px; border-radius: 4px; overflow: hidden;
+  background: rgba(255, 255, 255, .32); }
+#level { height: 100%; border-radius: 4px; background: #fff; }
 </style>
 </head>
 <body>
+<input id="text">
+<div id="volume">
+<svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/>
+<path id="sound" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path id="mute" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
+<div id="scale"><div id="level"></div></div>
+</div>
 <script>
 // Lies invisibly over the picture and passes the remote's keys, wheel and pointer to a receiver in the network, which
-// starts this app and keeps telling it "on" or "off" (see README.md). While it is off, the remote belongs to whatever
-// lies below; it stays open, because the TV gives a newly started app no keys for 8 seconds. While it is on, nothing
-// else on the TV gets the remote, so it closes when it hears nothing from the receiver.
+// starts this app and keeps telling it "on" or "off" (see README.md). It also opens the TV's keyboard when the receiver
+// wants text, and shows the receiver's volume. While it is off, the remote belongs to whatever lies below; it stays
+// open, because the TV gives a newly started app no keys for 8 seconds. While it is on, nothing else on the TV gets the
+// remote, so it closes when it hears nothing from the receiver.
 var SILENCE = 6000;
 var receiver = null;
 var timer = null;
 var state = null;
 var path = null;
+var text = document.getElementById("text");  // nobody sees it, but the TV opens its keyboard for it
+var volume = document.getElementById("volume");
+var fading = null;
+var keyboard = null;  // the TV's keyboard: there (true), gone again (false), or not there yet (null)
 
 function leave() {
   window.close();
@@ -32,9 +51,33 @@ function take(on) {
   webOSSystem.window.setFocus(on);
 }
 
+function showVolume(level, muted) {
+  document.getElementById("level").style.width = level + "%";
+  document.getElementById("sound").style.display = muted ? "none" : "";
+  document.getElementById("mute").style.display = muted ? "" : "none";
+  volume.style.opacity = 1;
+  clearTimeout(fading);
+  fading = setTimeout(function () { volume.style.opacity = 0; }, 2000);
+}
+
+function type(value, password) {
+  if (value === null) return text.blur();
+  if (keyboard === false) text.blur();  // the field may have kept the focus, and only a new one opens the keyboard
+  keyboard = keyboard || null;
+  text.type = password ? "password" : "text";
+  text.value = value;
+  text.focus();
+}
+
 function hear(message) {
   clearTimeout(timer);
   timer = setTimeout(leave, SILENCE);
+  if (message.data[0] === "{") {
+    var wish = JSON.parse(message.data);
+    if ("text" in wish) type(wish.text, wish.password);
+    if ("volume" in wish) showVolume(wish.volume, wish.muted);
+    return;
+  }
   if (message.data !== state) take(message.data === "on");
   state = message.data;
   send({});
@@ -61,8 +104,23 @@ function start(launch) {
 document.addEventListener("webOSLaunch", start, true);
 document.addEventListener("webOSRelaunch", start, true);
 
+document.addEventListener("keyboardStateChange", function (event) {
+  if (event.detail.visibility === !!keyboard) return;
+  keyboard = event.detail.visibility;
+  send({keyboard: keyboard});
+});
+text.addEventListener("input", function () { send({text: text.value}); });
+text.addEventListener("keydown", function (event) {
+  if (event.keyCode !== 13 || !keyboard) return;
+  send({text: text.value, done: true});
+  text.blur();
+});
+
 function pass(name, describe) {
   document.addEventListener(name, function (event) {
+    if (event.target === text && /^key/.test(name) && keyboard) return;  // the TV's keyboard edits the text with it
+    // Until the user goes on, the field waits for a keyboard that is gone: it comes back when they have begun to speak.
+    if (keyboard === false && /down$/.test(name)) text.blur();
     event.preventDefault();
     if (state === "on") send(describe(event));
   }, {passive: false});
